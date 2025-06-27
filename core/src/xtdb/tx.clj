@@ -512,14 +512,36 @@
 
 (defn ->tx-ingester {::sys/args {:batch-preferred-doc-count
                                  {:default 1024
-                                  :spec ::sys/pos-int}}
+                                  :spec ::sys/pos-int}
+                                 :docs-fetch-threads
+                                 {:default 1
+                                  :spec ::sys/pos-int
+                                  :doc "Number of threads for document fetching"}
+                                 :docs-encode-threads  
+                                 {:default 1
+                                  :spec ::sys/pos-int
+                                  :doc "Number of threads for document encoding"}
+                                 :tx-index-threads
+                                 {:default 5
+                                  :spec ::sys/pos-int
+                                  :doc "Number of threads for transaction indexing"}
+                                 :stats-buffer-doc-count
+                                 {:default 32
+                                  :spec ::sys/pos-int
+                                  :doc "Number of documents to buffer before flushing stats"}
+                                 :stats-buffer-flush-ms
+                                 {:default 500
+                                  :spec ::sys/pos-int
+                                  :doc "Milliseconds between stats buffer flushes"}}
                      ::sys/deps {:tx-indexer :xtdb/tx-indexer
                                  :index-store :xtdb/index-store
                                  :document-store :xtdb/document-store
                                  :tx-log :xtdb/tx-log
                                  :bus :xtdb/bus
                                  :secondary-indices :xtdb/secondary-indices}}
-  [{:keys [tx-log tx-indexer document-store bus index-store secondary-indices batch-preferred-doc-count]}]
+  [{:keys [tx-log tx-indexer document-store bus index-store secondary-indices 
+           batch-preferred-doc-count docs-fetch-threads docs-encode-threads 
+           tx-index-threads stats-buffer-doc-count stats-buffer-flush-ms]}]
   (bus/send bus (bus/->event :healthz :begin-tx-ingester))
 
   (let [!error (atom nil)
@@ -556,7 +578,7 @@
                           new-batch (conj batch tx)
                           new-doc-hashes (txc/tx-events->doc-hashes (::txe/tx-events tx))
                           unioned-doc-hashes (into doc-hashes new-doc-hashes)]
-                      (if (<= (long batch-preferred-doc-count) (count unioned-doc-hashes))
+                      (if (<= (long batch-preferred-doc-count) (long (count unioned-doc-hashes)))
                         (if (seq batch)
                           (cons {:batch batch, :doc-hashes doc-hashes} (batch-transactions txs))
                           (cons {:batch new-batch, :doc-hashes unioned-doc-hashes} (batch-transactions (rest txs))))
@@ -585,9 +607,9 @@
 
             ;; === pipelining executors ===
 
-            txs-docs-fetch-executor (xio/bounded-thread-pool 1 1 docs-fetcher-thread-factory)
-            txs-docs-encode-executor (xio/bounded-thread-pool 1 1 docs-encoder-thread-factory)
-            txs-index-executor (xio/bounded-thread-pool 1 5 txs-processor-thread-factory)
+            txs-docs-fetch-executor (xio/bounded-thread-pool 1 docs-fetch-threads docs-fetcher-thread-factory)
+            txs-docs-encode-executor (xio/bounded-thread-pool 1 docs-encode-threads docs-encoder-thread-factory)
+            txs-index-executor (xio/bounded-thread-pool 1 tx-index-threads txs-processor-thread-factory)
             stats-executor (Executors/newSingleThreadScheduledExecutor stats-thread-factory)
 
             ;; === error handling policy ===
@@ -623,16 +645,13 @@
             ;; We will flush the buffer as soon as it contains stats-buffer-doc-count docs, or approximately
             ;; every stats-buffer-flush-ms on a schedule.
 
-            stats-buffer-doc-count 32
-            stats-buffer-flush-ms 500
-
             stats-agent (agent [] :error-handler (fn [_ag ex] (handle-ex ex)))
 
             flush-stats (fn [buf] (db/index-stats index-store buf) [])
 
             flush-stats-if-enough-docs
             (fn [buf]
-              (if (< (count buf) stats-buffer-doc-count)
+              (if (< (long (count buf)) (long stats-buffer-doc-count))
                 buf
                 (flush-stats buf)))
 

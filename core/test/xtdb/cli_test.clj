@@ -12,6 +12,11 @@
 (def xtdb-cli-json
   (io/resource "xtdb/xtdb-cli.json"))
 
+(def ^:private timeout-cmd
+  (if (re-find #"(?i)darwin" (System/getProperty "os.name"))
+    "gtimeout"
+    "timeout"))
+
 (defn with-file-override [files f]
   (with-redefs [io/file (some-fn files io/file)]
     (f)))
@@ -69,7 +74,7 @@
   (let [opts {:xtdb.http-server/server {:port (xio/free-port)}}
 
         process (.. (ProcessBuilder. (string-array
-                                      "timeout" "60s"
+                                      timeout-cmd "60s"
                                       "lein" "with-profiles" "+cli-e2e-test" "run" "-m" "xtdb.main"
                                       "--edn" (pr-str opts)))
                     (redirectErrorStream true)

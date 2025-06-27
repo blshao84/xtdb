@@ -123,8 +123,12 @@
     (or (.awaitTermination tx-submit-executor 5 TimeUnit/SECONDS)
         (log/warn "waited 5s for tx-submit-executor to exit, no dice."))))
 
-(defn ->tx-log {::sys/deps {:kv-store 'xtdb.mem-kv/->kv-store}}
-  [{:keys [kv-store]}]
-  (map->KvTxLog {:tx-submit-executor (xio/bounded-thread-pool 1 16 (xio/thread-factory "xtdb-standalone-submit-tx"))
+(defn ->tx-log {::sys/args {:tx-submit-threads
+                                {:default 16
+                                 :spec ::sys/pos-int
+                                 :doc "Maximum number of threads for transaction submission"}}
+                 ::sys/deps {:kv-store 'xtdb.mem-kv/->kv-store}}
+  [{:keys [kv-store tx-submit-threads]}]
+  (map->KvTxLog {:tx-submit-executor (xio/bounded-thread-pool 1 tx-submit-threads (xio/thread-factory "xtdb-standalone-submit-tx"))
                  :kv-store kv-store
                  :subscriber-handler (tx-sub/->notifying-subscriber-handler (latest-submitted-tx kv-store))}))

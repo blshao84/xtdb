@@ -1,6 +1,7 @@
 (ns ^:no-doc xtdb.rocksdb
   "RocksDB KV backend for XTDB."
-  (:require [clojure.tools.logging :as log]
+  (:require [clojure.spec.alpha :as s]
+            [clojure.tools.logging :as log]
             [xtdb.kv :as kv]
             xtdb.rocksdb.loader
             [xtdb.memory :as mem]
@@ -281,6 +282,15 @@
                               :disable-wal? {:doc "Disable Write Ahead Log"
                                              :default false
                                              :spec ::sys/boolean}
+                              :max-background-jobs {:doc "Maximum number of background jobs (compaction and flush threads)"
+                                                    :default nil  ; nil means auto-detect based on CPU cores
+                                                    :spec (s/nilable ::sys/pos-int)}
+                              :write-buffer-size {:doc "Size of a single memtable (in bytes)"
+                                                  :default (* 64 1024 1024)  ; 64MB default
+                                                  :spec ::sys/pos-int}
+                              :max-write-buffer-number {:doc "Maximum number of write buffers that are built up in memory"
+                                                        :default 6
+                                                        :spec ::sys/pos-int}
                               :enable-filters?
                               {:doc
                                "Enables additional probabilistic filtering of certain index seeks, and caching of filters.
@@ -293,7 +303,8 @@
                                configuring the block cache."
                                :default false
                                :spec ::sys/boolean}}}
-  [{:keys [^Path db-dir sync? disable-wal? metrics checkpointer ^Options db-options block-cache enable-filters?] :as options}]
+  [{:keys [^Path db-dir sync? disable-wal? metrics checkpointer ^Options db-options block-cache enable-filters?
+           max-background-jobs write-buffer-size max-write-buffer-number] :as options}]
 
   (RocksDB/loadLibrary)
 
@@ -306,9 +317,11 @@
   (when checkpointer
     (cp/try-restore checkpointer (.toFile db-dir) cp-format))
 
-  (let [default-cfo (doto (ColumnFamilyOptions.)
+    (let [default-cfo (doto (ColumnFamilyOptions.)
                       (.setCompressionType CompressionType/LZ4_COMPRESSION)
-                      (.setBottommostCompressionType CompressionType/ZSTD_COMPRESSION))
+                      (.setBottommostCompressionType CompressionType/ZSTD_COMPRESSION)
+                      (.setWriteBufferSize write-buffer-size)
+                      (.setMaxWriteBufferNumber max-write-buffer-number))
 
         configure-table
         (fn [^BlockBasedTableConfig cfg]
@@ -328,7 +341,9 @@
               (for [{:keys [id-byte, prefix-len]} column-family-defs
                     :let [cfo (doto (ColumnFamilyOptions.)
                                 (.setCompressionType CompressionType/LZ4_COMPRESSION)
-                                (.setBottommostCompressionType CompressionType/ZSTD_COMPRESSION))
+                                (.setBottommostCompressionType CompressionType/ZSTD_COMPRESSION)
+                                (.setWriteBufferSize write-buffer-size)
+                                (.setMaxWriteBufferNumber max-write-buffer-number))
 
                           table-config (BlockBasedTableConfig.)
 
@@ -352,7 +367,10 @@
                (cond-> metrics (.setStatistics stats))
                (.setCreateIfMissing true)
                (.setCreateMissingColumnFamilies true)
-               (cond-> (nil? db-options) (.setMaxBackgroundJobs (max 2 (dec (.availableProcessors (Runtime/getRuntime)))))))
+               (cond-> (and (nil? db-options) max-background-jobs) 
+                       (.setMaxBackgroundJobs max-background-jobs))
+               (cond-> (and (nil? db-options) (nil? max-background-jobs)) 
+                       (.setMaxBackgroundJobs (max 2 (dec (.availableProcessors (Runtime/getRuntime)))))))
 
         db (try
              (RocksDB/open opts (-> (Files/createDirectories db-dir (make-array FileAttribute 0))

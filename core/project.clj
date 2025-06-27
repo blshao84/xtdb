@@ -30,9 +30,11 @@
              :cli-e2e-test {:jvm-opts ["-Dlogback.configurationFile=../resources/logback-test.xml"]
                             :dependencies [[com.xtdb/xtdb-http-server]]}
              :test {:dependencies [[com.xtdb/xtdb-test]
-                                   [clj-commons/fs "1.6.310"]]}}
+                                   [clj-commons/fs "1.6.310"]]
+                    :aot ^:replace []}
+             :uberjar {:aot [xtdb.main]}}
 
-  :aot [xtdb.main]
+  ;; AOT moved to uberjar profile
 
   :java-source-paths ["src"]
   :javac-options ["-source" "8" "-target" "8"
