@@ -541,8 +541,17 @@
                                  :secondary-indices :xtdb/secondary-indices}}
   [{:keys [tx-log tx-indexer document-store bus index-store secondary-indices 
            batch-preferred-doc-count docs-fetch-threads docs-encode-threads 
-           tx-index-threads stats-buffer-doc-count stats-buffer-flush-ms]}]
+           tx-index-threads stats-buffer-doc-count stats-buffer-flush-ms] :as opts}]
   (bus/send bus (bus/->event :healthz :begin-tx-ingester))
+
+  ;; Log the configuration values being used
+  (log/info "🚀 XTDB TX-INGESTER CONFIGURATION:")
+  (log/info (format "   📄 batch-preferred-doc-count: %d" batch-preferred-doc-count))
+  (log/info (format "   🔄 docs-fetch-threads: %d" docs-fetch-threads))
+  (log/info (format "   ⚙️  docs-encode-threads: %d" docs-encode-threads))
+  (log/info (format "   🏗️  tx-index-threads: %d" tx-index-threads))
+  (log/info (format "   📊 stats-buffer-doc-count: %d" stats-buffer-doc-count))
+  (log/info (format "   ⏱️  stats-buffer-flush-ms: %d" stats-buffer-flush-ms))
 
   (let [!error (atom nil)
         secondary-indices @(:!secondary-indices secondary-indices)

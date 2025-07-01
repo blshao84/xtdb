@@ -129,6 +129,9 @@
                                  :doc "Maximum number of threads for transaction submission"}}
                  ::sys/deps {:kv-store 'xtdb.mem-kv/->kv-store}}
   [{:keys [kv-store tx-submit-threads]}]
+  ;; Log the configuration values being used
+  (log/info "🔥 XTDB TX-LOG CONFIGURATION:")
+  (log/info (format "   🚀 tx-submit-threads: %d" tx-submit-threads))
   (map->KvTxLog {:tx-submit-executor (xio/bounded-thread-pool 1 tx-submit-threads (xio/thread-factory "xtdb-standalone-submit-tx"))
                  :kv-store kv-store
                  :subscriber-handler (tx-sub/->notifying-subscriber-handler (latest-submitted-tx kv-store))}))

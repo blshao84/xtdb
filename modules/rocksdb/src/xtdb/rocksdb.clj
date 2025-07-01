@@ -306,6 +306,16 @@
   [{:keys [^Path db-dir sync? disable-wal? metrics checkpointer ^Options db-options block-cache enable-filters?
            max-background-jobs write-buffer-size max-write-buffer-number] :as options}]
 
+  ;; Log the configuration values being used
+  (log/info "🪨 XTDB ROCKSDB CONFIGURATION:")
+  (log/info (format "   📁 db-dir: %s" (str db-dir)))
+  (log/info (format "   🔧 max-background-jobs: %s" (if max-background-jobs max-background-jobs "auto-detect")))
+  (log/info (format "   💾 write-buffer-size: %d bytes (%.1f MB)" write-buffer-size (/ (double write-buffer-size) 1024.0 1024.0)))
+  (log/info (format "   📝 max-write-buffer-number: %d" max-write-buffer-number))
+  (log/info (format "   🔍 enable-filters: %s" enable-filters?))
+  (log/info (format "   💽 sync: %s" sync?))
+  (log/info (format "   📜 disable-wal: %s" disable-wal?))
+
   (RocksDB/loadLibrary)
 
   (when (and (nil? @xio/malloc-arena-max)
