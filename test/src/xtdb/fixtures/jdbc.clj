@@ -40,6 +40,11 @@
               :db-spec db-spec}
     f))
 
+(defn with-oceanbase-opts [db-spec f]
+  (with-opts {:dialect 'xtdb.jdbc.mysql/->dialect
+              :db-spec db-spec}
+    f))
+
 (defn with-embedded-postgres [f]
   (with-open [pg (.start (EmbeddedPostgres/builder))]
     (with-opts {:dialect 'xtdb.jdbc.psql/->dialect
@@ -55,12 +60,13 @@
 
 (def jdbc-dialects
   (cond->
-    #{:h2 :sqlite #_:postgres #_:mysql #_:mssql}
+    #{:h2 :sqlite #_:postgres #_:mysql #_:mssql #_:oceanbase}
 
     ;; current :embedded-postgres dep does not support m1 (amd64)
     ;; we can upgrade to get support via docker, but it changes the lib significantly (native tarball vs docker)
     ;; so skipping tests for now
-    (not= "aarch64" (System/getProperty "os.arch")) (conj :embedded-postgres)))
+    (not= "aarch64" (System/getProperty "os.arch")) (conj :embedded-postgres)
+    (System/getProperty "xtdb.test.oceanbase") (conj :oceanbase)))
 
 (defn set-test-dialects!
   "Use to override the dialects used for tests using the with-each-jdbc-dialect fixture.
@@ -109,6 +115,20 @@
       (with-mssql-opts {:dbname "xtdbtest"
                         :user "sa"
                         :password "yourStrong(!)Password"}
+        f)))
+
+  (when (:oceanbase jdbc-dialects)
+    (t/testing "OceanBase Database"
+      (with-open [conn (jdbc/get-connection {:dbtype "mysql"
+                                             :host "127.0.0.1"
+                                             :port 2881
+                                             :user "root@test"})]
+        (jdbc/execute! conn ["DROP DATABASE IF EXISTS xtdbtest"])
+        (jdbc/execute! conn ["CREATE DATABASE xtdbtest"]))
+      (with-oceanbase-opts {:host "127.0.0.1"
+                            :port 2881
+                            :dbname "xtdbtest"
+                            :user "root@test"}
         f)))
 
   (when (:oracle jdbc-dialects)
